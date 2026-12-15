@@ -242,3 +242,27 @@ test('inviteStatus: ohne teamId -> BAD_REQUEST 400', async () => {
   const w = inviteWorld();
   assert.equal((await call(w, 'd', { action: 'inviteStatus' })).status, 400);
 });
+
+test('sync: eigenes Plus ohne Haushalt liefert den persoenlichen Topf (account.personalPot)', async () => {
+  const w = makeWorld({ now: '2026-12-15T10:00:00.000Z' });
+  w.addUser('u1', { createdAt: OLD, labels: ['mealkatplus'] });
+  await w.deps.db.create('ai_usage', 'pot_u1', { month: '202612', used: 4 });
+  const out = await call(w, 'u1', { action: 'sync' });
+  assert.equal(out.body.household, null);
+  assert.deepEqual(out.body.account.personalPot, { month: '202612', used: 4 });
+});
+
+test('sync: mit Haushalt kein personalPot, ohne Topf-Zeile ebenfalls nicht', async () => {
+  const w = contractWorld();
+  await w.deps.db.create('ai_usage', 'pot_user-1', {
+    month: '202612',
+    used: 4,
+  });
+  const out = await call(w, 'user-1', { action: 'sync' });
+  assert.ok(out.body.household);
+  assert.equal('personalPot' in out.body.account, false);
+  const w2 = makeWorld({ now: '2026-12-15T10:00:00.000Z' });
+  w2.addUser('u2', { createdAt: OLD, labels: ['mealkatplus'] });
+  const out2 = await call(w2, 'u2', { action: 'sync' });
+  assert.equal('personalPot' in out2.body.account, false);
+});

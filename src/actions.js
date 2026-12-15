@@ -45,6 +45,13 @@ async function sync(deps, userId, body) {
   if (previous && previous !== teamId) await reconcile(deps, previous);
   const view = teamId ? await reconcile(deps, teamId) : null;
   const trialImportsUsed = await readable(() => readTrialUsed(deps.db, userId));
+  const household =
+    view && !view.gone && !view.dissolved ? toHousehold(view, userId) : null;
+  // Own Plus without a household counts in `pot_<userId>` (recipe-creator);
+  // only sent when that row exists, so the household shape stays unchanged.
+  const personalPot = household
+    ? null
+    : await readable(() => readPot(deps.db, userId));
   return {
     serverNow: deps.now().toISOString(),
     account: {
@@ -54,9 +61,9 @@ async function sync(deps, userId, body) {
       trialImportsUsed,
       lastDissolvedAt: account.lastDissolvedAt,
       storeFirstSeenAt: account.storeFirstSeenAt,
+      ...(personalPot && { personalPot }),
     },
-    household:
-      view && !view.gone && !view.dissolved ? toHousehold(view, userId) : null,
+    household,
   };
 }
 
