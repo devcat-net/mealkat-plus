@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "serverNow": "2026-12-15T10:00:00.000Z",
+  "account": {
+    "trialEndsAt": "2026-12-20T10:00:00.000Z",
+    "store": {
+      "active": true,
+      "until": "2027-12-15T10:00:00.000Z",
+      "willRenew": true
+    },
+    "label": false,
+    "trialImportsUsed": 3,
+    "lastDissolvedAt": null,
+    "storeFirstSeenAt": "2026-12-01T09:00:00.000Z"
+  },
+  "household": {
+    "teamId": "team-1",
+    "isOwner": true,
+    "memberCount": 2,
+    "pendingCount": 1,
+    "coveredBy": "user-1",
+    "coverSource": "store",
+    "coveredByName": "Anna",
+    "coverEndsAt": null,
+    "graceEndsAt": null,
+    "potMonth": "202612",
+    "potUsed": 7
+  }
+}

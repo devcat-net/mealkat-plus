@@ -1,5 +1,103 @@
+import { trialEnd } from './access.js';
+import { TABLES } from './config.js';
+import { refreshStore } from './account.js';
+import { FnError, readable } from './errors.js';
+import { readPot, readTrialUsed } from './pot.js';
+import { reconcile } from './reconcile.js';
+
 /**
- * HTTP-Aktionen (LK 4.1.5): `(deps, userId, body) -> Antwort ohne ok`.
- * `sync` und `inviteStatus` folgen in Schritt 27, `dissolve` in Schritt 28.
+ * Aktiver Haushalt der Person (LK 4.1.4): bestaetigte Mitgliedschaft; bei zweien
+ * die beigetretene (nicht eigene), wie `team_repository.dart` `_joinedOrOwned`.
  */
-export const actions = {};
+function activeTeamId(memberships) {
+  const mine = memberships.filter((m) => m.confirm === true);
+  const joined = mine.find((m) => !m.roles?.includes('owner'));
+  return (joined ?? mine[0])?.teamId ?? null;
+}
+
+const toHousehold = (view, userId) => ({
+  teamId: view.teamId,
+  isOwner: view.ownerId === userId,
+  memberCount: view.memberCount,
+  pendingCount: view.pendingCount,
+  coveredBy: view.coveredBy,
+  coverSource: view.coverSource,
+  coveredByName: view.coveredByName,
+  coverEndsAt: view.coverEndsAt,
+  graceEndsAt: view.graceEndsAt,
+  potMonth: view.potMonth,
+  potUsed: view.potUsed,
+});
+
+/**
+ * `sync`: Store pruefen (immer, die Drossel gilt nur fuer den Zeitplan), Haushalt
+ * abgleichen, AccessSnapshot liefern (LK 4.1.5). `previousTeamId` (optional) =
+ * Team, das die Person gerade verlassen hat: wird mit abgeglichen; es ist nur ein
+ * Anstoss, die Wahrheit liest `reconcile` selbst.
+ */
+async function sync(deps, userId, body) {
+  const account = await refreshStore(deps, userId, { force: true });
+  const memberships = await readable(() => deps.teams.userMemberships(userId));
+  const previous =
+    typeof body?.previousTeamId === 'string' ? body.previousTeamId : null;
+  const teamId = activeTeamId(memberships);
+  if (previous && previous !== teamId) await reconcile(deps, previous);
+  const view = teamId ? await reconcile(deps, teamId) : null;
+  const trialImportsUsed = await readable(() => readTrialUsed(deps.db, userId));
+  return {
+    serverNow: deps.now().toISOString(),
+    account: {
+      trialEndsAt: account.trialEndsAt,
+      store: account.store,
+      label: account.label,
+      trialImportsUsed,
+      lastDissolvedAt: account.lastDissolvedAt,
+      storeFirstSeenAt: account.storeFirstSeenAt,
+    },
+    household:
+      view && !view.gone && !view.dissolved ? toHousehold(view, userId) : null,
+  };
+}
+
+/**
+ * `inviteStatus`: nur mit Mitgliedschaft (offen oder bestaetigt) oder offener
+ * Einladungszeile fuer die Person, sonst NOT_INVITED 403. Zustand aus der
+ * `households`-Zeile: gedeckt -> covered, laufende Frist -> grace, sonst gone;
+ * fehlendes Team -> gone (der Haushalt ist aufgeloest).
+ */
+async function inviteStatus(deps, userId, body) {
+  const teamId = body?.teamId;
+  if (typeof teamId !== 'string' || !teamId.trim()) {
+    throw new FnError('BAD_REQUEST', 400);
+  }
+  const now = deps.now().getTime();
+  const team = await readable(() => deps.teams.get(teamId));
+  const memberships = team
+    ? await readable(() => deps.teams.memberships(teamId))
+    : [];
+  const invited =
+    (
+      await readable(() =>
+        deps.db.list(TABLES.invitations, {
+          eq: {
+            senderTeamId: teamId,
+            recipientAuthId: userId,
+            status: 'pending',
+          },
+        })
+      )
+    ).length > 0;
+  if (!memberships.some((m) => m.userId === userId) && !invited) {
+    throw new FnError('NOT_INVITED', 403);
+  }
+  if (!team) return { state: 'gone' };
+  const row = await readable(() => deps.db.get(TABLES.households, teamId));
+  if (row?.coveredBy) return { state: 'covered' };
+  if (row?.graceEndsAt && Date.parse(row.graceEndsAt) > now) {
+    return { state: 'grace', graceEndsAt: row.graceEndsAt };
+  }
+  return { state: 'gone' };
+}
+
+/** HTTP-Aktionen (LK 4.1.5): `(deps, userId, body) -> Antwort ohne ok`. `dissolve` folgt in Schritt 28. */
+export const actions = { sync, inviteStatus };
