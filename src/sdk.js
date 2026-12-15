@@ -1,4 +1,13 @@
-import { Client, Query, TablesDB, Teams, Users } from 'node-appwrite';
+import {
+  Client,
+  ID,
+  Messaging,
+  Query,
+  TablesDB,
+  Teams,
+  Users,
+} from 'node-appwrite';
+import { wire } from './wire.js';
 
 const PAGE = 100;
 const notFound = (e) => e?.code === 404;
@@ -33,8 +42,12 @@ export function createDeps(apiKey, log) {
   const teams = new Teams(client);
   const users = new Users(client);
   const databaseId = process.env.DATABASE_ID;
+  const messaging = new Messaging(client);
   const tid = (t) =>
-    t === 'invitations' ? (process.env.INVITATION_TABLE_ID ?? t) : t;
+    ({
+      invitations: process.env.INVITATION_TABLE_ID,
+      notifications: process.env.NOTIFICATIONS_COLLECTION_ID,
+    })[t] ?? t;
 
   const membership = (m) => ({
     $id: m.$id,
@@ -45,7 +58,7 @@ export function createDeps(apiKey, log) {
     teamId: m.teamId,
   });
 
-  return {
+  return wire({
     log,
     fetch: (url, options) => fetch(url, options),
     now: () => new Date(),
@@ -63,8 +76,14 @@ export function createDeps(apiKey, log) {
           throw e;
         }
       },
-      create: (t, id, data) =>
-        tables.createRow({ databaseId, tableId: tid(t), rowId: id, data }),
+      create: (t, id, data, permissions) =>
+        tables.createRow({
+          databaseId,
+          tableId: tid(t),
+          rowId: id,
+          data,
+          permissions,
+        }),
       update: (t, id, data) =>
         tables.updateRow({ databaseId, tableId: tid(t), rowId: id, data }),
       remove: async (t, id) => {
@@ -94,6 +113,16 @@ export function createDeps(apiKey, log) {
     users: {
       get: async (userId) => users.get({ userId }),
     },
+    push: {
+      send: ({ users: to, title, body, data }) =>
+        messaging.createPush({
+          messageId: ID.unique(),
+          title,
+          body,
+          users: to,
+          data,
+        }),
+    },
     teams: {
       get: async (teamId) => {
         try {
@@ -103,6 +132,12 @@ export function createDeps(apiKey, log) {
           throw e;
         }
       },
+      list: async () =>
+        (
+          await listAll(
+            async (queries) => (await teams.list({ queries })).teams
+          )
+        ).map((t) => ({ $id: t.$id, total: t.total })),
       memberships: async (teamId) =>
         (
           await listAll(
@@ -132,7 +167,5 @@ export function createDeps(apiKey, log) {
         }
       },
     },
-    // Schritt 28 (dissolve, finishDissolution), Schritt 29 (notify), Schritt 30 (jobs).
-    jobs: undefined,
-  };
+  });
 }
