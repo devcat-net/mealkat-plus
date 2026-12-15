@@ -1,0 +1,17 @@
+{
+  "name": "mealkat-plus",
+  "version": "1.0.0",
+  "description": "Mealkat Plus: Anspruch je Konto und Haushalt, Frist, Aufloesen (LK-SUB-04-06-08).",
+  "main": "src/main.js",
+  "type": "module",
+  "scripts": {
+    "format": "prettier --write .",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "node-appwrite": "^22.1.3"
+  },
+  "devDependencies": {
+    "prettier": "^3.2.5"
+  }
+}

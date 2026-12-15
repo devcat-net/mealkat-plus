@@ -1,0 +1,15 @@
+{
+  "subscriber": {
+    "entitlements": {},
+    "subscriptions": {
+      "mealkat_plus_monthly": {
+        "expires_date": "2026-12-10T10:00:00Z",
+        "grace_period_expires_date": null,
+        "original_purchase_date": "2026-12-01T09:00:00Z",
+        "unsubscribe_detected_at": null,
+        "refunded_at": null,
+        "store": "app_store"
+      }
+    }
+  }
+}

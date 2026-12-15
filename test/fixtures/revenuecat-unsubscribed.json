@@ -1,0 +1,22 @@
+{
+  "subscriber": {
+    "entitlements": {
+      "premium": {
+        "expires_date": "2026-12-20T10:00:00Z",
+        "grace_period_expires_date": null,
+        "product_identifier": "mealkat_plus_monthly",
+        "purchase_date": "2026-10-20T10:00:00Z"
+      }
+    },
+    "subscriptions": {
+      "mealkat_plus_monthly": {
+        "expires_date": "2026-12-20T10:00:00Z",
+        "grace_period_expires_date": null,
+        "original_purchase_date": "2026-10-20T10:00:00Z",
+        "unsubscribe_detected_at": "2026-12-12T10:00:00Z",
+        "refunded_at": null,
+        "store": "app_store"
+      }
+    }
+  }
+}

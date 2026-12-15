@@ -1,0 +1,507 @@
+{
+  "cases": [
+    {
+      "name": "no state ever received",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": null,
+      "expect": {
+        "level": "unknown",
+        "quota": null
+      }
+    },
+    {
+      "name": "own store subscription, no household",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": null,
+          "store": {
+            "active": true,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": null
+      },
+      "expect": {
+        "level": "plus",
+        "quota": {
+          "kind": "pot",
+          "used": 0,
+          "limit": 150,
+          "remaining": 150
+        }
+      }
+    },
+    {
+      "name": "account label with pot row of this month",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": null,
+          "store": {
+            "active": false,
+            "until": null,
+            "willRenew": false
+          },
+          "label": true,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": {
+          "teamId": "t1",
+          "isOwner": false,
+          "memberCount": 2,
+          "pendingCount": 0,
+          "coveredBy": "u",
+          "coverSource": "store",
+          "coveredByName": null,
+          "coverEndsAt": null,
+          "graceEndsAt": null,
+          "potMonth": "202612",
+          "potUsed": 7
+        }
+      },
+      "expect": {
+        "level": "plus",
+        "quota": {
+          "kind": "pot",
+          "used": 7,
+          "limit": 150,
+          "remaining": 143
+        }
+      }
+    },
+    {
+      "name": "pot of an earlier month refills (UC-SUB-04 AC-27)",
+      "now": "2026-04-01T08:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-04-01T08:00:00.000Z",
+        "account": {
+          "trialEndsAt": null,
+          "store": {
+            "active": true,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": {
+          "teamId": "t1",
+          "isOwner": false,
+          "memberCount": 2,
+          "pendingCount": 0,
+          "coveredBy": "u",
+          "coverSource": "store",
+          "coveredByName": null,
+          "coverEndsAt": null,
+          "graceEndsAt": null,
+          "potMonth": "202603",
+          "potUsed": 150
+        }
+      },
+      "expect": {
+        "level": "plus",
+        "quota": {
+          "kind": "pot",
+          "used": 0,
+          "limit": 150,
+          "remaining": 150
+        }
+      }
+    },
+    {
+      "name": "covered household member, pot empty",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": "2026-12-01T00:00:00.000Z",
+          "store": {
+            "active": false,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": {
+          "teamId": "t1",
+          "isOwner": false,
+          "memberCount": 2,
+          "pendingCount": 0,
+          "coveredBy": "u",
+          "coverSource": "store",
+          "coveredByName": null,
+          "coverEndsAt": null,
+          "graceEndsAt": null,
+          "potMonth": "202612",
+          "potUsed": 150
+        }
+      },
+      "expect": {
+        "level": "plusViaHousehold",
+        "quota": {
+          "kind": "pot",
+          "used": 150,
+          "limit": 150,
+          "remaining": 0
+        }
+      }
+    },
+    {
+      "name": "covered by but alone, trial over",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": "2026-12-01T00:00:00.000Z",
+          "store": {
+            "active": false,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": {
+          "teamId": "t1",
+          "isOwner": false,
+          "memberCount": 1,
+          "pendingCount": 0,
+          "coveredBy": "u",
+          "coverSource": "store",
+          "coveredByName": null,
+          "coverEndsAt": null,
+          "graceEndsAt": null,
+          "potMonth": null,
+          "potUsed": 0
+        }
+      },
+      "expect": {
+        "level": "recipeBook",
+        "quota": null
+      }
+    },
+    {
+      "name": "trial alone counts own 10",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": "2026-12-18T12:00:00.000Z",
+          "store": {
+            "active": false,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 4,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": null
+      },
+      "expect": {
+        "level": "trial",
+        "quota": {
+          "kind": "trial",
+          "used": 4,
+          "limit": 10,
+          "remaining": 6
+        }
+      }
+    },
+    {
+      "name": "trial dropped with first own store subscription",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": "2026-12-18T12:00:00.000Z",
+          "store": {
+            "active": false,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": "2026-12-01T00:00:00.000Z"
+        },
+        "household": null
+      },
+      "expect": {
+        "level": "recipeBook",
+        "quota": null
+      }
+    },
+    {
+      "name": "trial in grace uses the pot rest",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": "2026-12-18T12:00:00.000Z",
+          "store": {
+            "active": false,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 9,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": {
+          "teamId": "t1",
+          "isOwner": false,
+          "memberCount": 2,
+          "pendingCount": 0,
+          "coveredBy": null,
+          "coverSource": null,
+          "coveredByName": null,
+          "coverEndsAt": null,
+          "graceEndsAt": "2026-12-17T12:00:00.000Z",
+          "potMonth": "202612",
+          "potUsed": 100
+        }
+      },
+      "expect": {
+        "level": "trial",
+        "quota": {
+          "kind": "pot",
+          "used": 100,
+          "limit": 150,
+          "remaining": 50
+        }
+      }
+    },
+    {
+      "name": "trial in grace, no new pot in a new month (UC-SUB-04 AC-45)",
+      "now": "2026-04-01T08:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-04-01T08:00:00.000Z",
+        "account": {
+          "trialEndsAt": "2026-04-10T00:00:00.000Z",
+          "store": {
+            "active": false,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": {
+          "teamId": "t1",
+          "isOwner": false,
+          "memberCount": 2,
+          "pendingCount": 0,
+          "coveredBy": null,
+          "coverSource": null,
+          "coveredByName": null,
+          "coverEndsAt": null,
+          "graceEndsAt": "2026-04-02T10:00:00.000Z",
+          "potMonth": "202603",
+          "potUsed": 150
+        }
+      },
+      "expect": {
+        "level": "trial",
+        "quota": {
+          "kind": "pot",
+          "used": 150,
+          "limit": 150,
+          "remaining": 0
+        }
+      }
+    },
+    {
+      "name": "grace with pot row",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": "2026-12-01T00:00:00.000Z",
+          "store": {
+            "active": false,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": {
+          "teamId": "t1",
+          "isOwner": false,
+          "memberCount": 2,
+          "pendingCount": 0,
+          "coveredBy": null,
+          "coverSource": null,
+          "coveredByName": null,
+          "coverEndsAt": null,
+          "graceEndsAt": "2026-12-17T12:00:00.000Z",
+          "potMonth": "202612",
+          "potUsed": 20
+        }
+      },
+      "expect": {
+        "level": "graceViaHousehold",
+        "quota": {
+          "kind": "pot",
+          "used": 20,
+          "limit": 150,
+          "remaining": 130
+        }
+      }
+    },
+    {
+      "name": "grace never covered has no pot (UC-SUB-04 AC-50)",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": "2026-12-01T00:00:00.000Z",
+          "store": {
+            "active": false,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": {
+          "teamId": "t1",
+          "isOwner": false,
+          "memberCount": 2,
+          "pendingCount": 0,
+          "coveredBy": null,
+          "coverSource": null,
+          "coveredByName": null,
+          "coverEndsAt": null,
+          "graceEndsAt": "2026-12-17T12:00:00.000Z",
+          "potMonth": null,
+          "potUsed": 0
+        }
+      },
+      "expect": {
+        "level": "graceViaHousehold",
+        "quota": {
+          "kind": "pot",
+          "used": 150,
+          "limit": 150,
+          "remaining": 0
+        }
+      }
+    },
+    {
+      "name": "grace over",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": "2026-12-01T00:00:00.000Z",
+          "store": {
+            "active": false,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": {
+          "teamId": "t1",
+          "isOwner": false,
+          "memberCount": 2,
+          "pendingCount": 0,
+          "coveredBy": null,
+          "coverSource": null,
+          "coveredByName": null,
+          "coverEndsAt": null,
+          "graceEndsAt": "2026-12-01T00:00:00.000Z",
+          "potMonth": "202612",
+          "potUsed": 0
+        }
+      },
+      "expect": {
+        "level": "recipeBook",
+        "quota": null
+      }
+    },
+    {
+      "name": "trial ends exactly now",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": "2026-12-15T12:00:00.000Z",
+          "store": {
+            "active": false,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": null
+      },
+      "expect": {
+        "level": "recipeBook",
+        "quota": null
+      }
+    },
+    {
+      "name": "store beats running trial",
+      "now": "2026-12-15T12:00:00.000Z",
+      "snapshot": {
+        "serverNow": "2026-12-15T12:00:00.000Z",
+        "account": {
+          "trialEndsAt": "2026-12-18T12:00:00.000Z",
+          "store": {
+            "active": true,
+            "until": null,
+            "willRenew": false
+          },
+          "label": false,
+          "trialImportsUsed": 0,
+          "lastDissolvedAt": null,
+          "storeFirstSeenAt": null
+        },
+        "household": null
+      },
+      "expect": {
+        "level": "plus",
+        "quota": {
+          "kind": "pot",
+          "used": 0,
+          "limit": 150,
+          "remaining": 150
+        }
+      }
+    }
+  ]
+}

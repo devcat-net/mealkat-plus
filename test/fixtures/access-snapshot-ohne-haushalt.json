@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "serverNow": "2026-12-15T10:00:00.000Z",
+  "account": {
+    "trialEndsAt": "2026-12-20T10:00:00.000Z",
+    "store": {
+      "active": false,
+      "until": null,
+      "willRenew": false
+    },
+    "label": true,
+    "trialImportsUsed": 0,
+    "lastDissolvedAt": "2026-12-10T08:00:00.000Z",
+    "storeFirstSeenAt": null
+  },
+  "household": null
+}
