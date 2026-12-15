@@ -7,13 +7,16 @@ Repo `devcat-net/mealkat-plus`, VCS-Deploy von `main`.
 
 ## Einstellungen
 
-- Execute: `users`
+- Execute: `users`; Timeout **300 s** (der Zeitplan-Lauf braucht ihn)
 - Scopes: `users.read`, `teams.read`, `teams.write`, `rows.read`, `rows.write`, `messages.write`
 - Variablen: `DATABASE_ID`; `REVENUECAT_SECRET_KEY` als **Secret** (der Wert steht
-  nirgends im Repo); `INVITATION_TABLE_ID` optional (Standard `invitations`)
+  nirgends im Repo); `NOTIFICATIONS_COLLECTION_ID` (Tabelle `notifications`, wie in
+  `mealkat-notify-fanout`, Wert aus `appwrite_constants.dart` der App);
+  `INVITATION_TABLE_ID` optional (Standard `invitations`)
 - Auslöser: HTTP; Ereignisse `teams.*.memberships.*.create`,
-  `teams.*.memberships.*.update.status`, `teams.*.memberships.*.delete`, `teams.*.delete`;
-  Zeitplan `*/15 * * * *` (erst nach dem App-Release aktivieren)
+  `teams.*.memberships.*.update.status`, `teams.*.memberships.*.delete`, `teams.*.delete`.
+  **Zeitplan `*/15 * * * *`: zunächst leer lassen und erst nach dem App-Release
+  setzen** (bis dahin gleicht nur `sync` und das Ereignis ab).
 
 ## Weiche
 
@@ -21,12 +24,52 @@ Repo `devcat-net/mealkat-plus`, VCS-Deploy von `main`.
 die Identität kommt ausschließlich aus `x-appwrite-user-id`. Ereignis und Zeitplan
 führen nur Abgleiche aus der Wahrheit aus.
 
-Antwort: `{ok:true, …}` oder `{ok:false, code}`. Codes: `UNAUTHENTICATED` 401,
-`BAD_REQUEST` 400, `SOURCE_UNAVAILABLE` 503, `NOT_INVITED` 403, `NOT_OWNER` 403,
-`SERVER_ERROR` 500.
+## Aktionen (HTTP, Body `{action, …}`)
+
+| Aktion                  | Wirkung                                   | Antwort `ok:true`                                             |
+| ----------------------- | ----------------------------------------- | ------------------------------------------------------------- |
+| `sync`                  | Store prüfen, Haushalt abgleichen         | `AccessSnapshot` (Form: `test/fixtures/access-snapshot.json`) |
+| `inviteStatus {teamId}` | Zustand einer Einladung                   | `{state:'covered'\|'grace'\|'gone', graceEndsAt?}`            |
+| `dissolve {teamId}`     | Auflösen mit `owner_left`, nur Eigentümer | `{alreadyDissolved}`                                          |
+
+Antwort sonst `{ok:false, code}`. Codes: `UNAUTHENTICATED` 401, `BAD_REQUEST` 400,
+`SOURCE_UNAVAILABLE` 503, `NOT_INVITED` 403, `NOT_OWNER` 403, `SERVER_ERROR` 500
+(bei `dissolve` vor `teams.delete`: nichts geändert).
+
+## Auflösen
+
+Grund und Mitglieder in `households` festhalten → `teams.delete` → wiederholbarer
+Nachzug (Einladungen löschen, `entitlements.lastDissolvedAt`, Nachricht, Zeile
+löschen). Ein Fehler lässt die Zeile stehen; Ereignis und Zeitplan wiederholen.
+Fehlt `dissolveReason`, gilt `owner_deleted` (Kontolöschung, keine Nachricht an den
+Eigentümer). Rezepte und Zeilen der Mitglieder werden nie angefasst.
+
+## Ereignisse
+
+Jedes `teams.<id>.…` gleicht das Team ab; ein fehlendes Team ist der Nachzug der
+Auflösung, so hilft jede Reihenfolge der Ereignisse.
+
+## Zeitplan (alle 15 Minuten)
+
+1. Frist-Ende: `households` mit `graceEndsAt` < jetzt, alle. Der Text nennt die Uhrzeit,
+   das Auflösen folgt bis zu 15 Minuten später.
+2. Zahler: `entitlements` mit `storeActive` und `storeCheckedAt` älter als 1 h, höchstens
+   50 je Lauf; Abgleich der Teams nur bei geändertem Anspruch.
+3. Erster Lauf jeder Stunde: Rückfall-Durchlauf über alle `households`-Zeilen und alle
+   Teams mit mehr als einer Person ohne Zeile (Rollout).
+
+## Tabellen
+
+`entitlements`, `households`, `ai_usage` (nur Server, ohne Rechte); schreibt zusätzlich
+`notifications` (Typ `household_grace`/`household_dissolved`, `targetType: household`,
+Zeilen-ID = sha1(Typ, Team, Empfänger) auf 36 Zeichen; Push nur bei neuer Zeile,
+`prefs.pushEnabled` und Push-Ziel) und liest `invitations`. Die Enum-Werte der
+Spalten müssen vorher erweitert sein (RP Schritt 36), sonst schlägt das Schreiben fehl.
 
 ## Tests
 
-`npm test` (`node --test`), ohne Netz: SDK und `fetch` sind injizierte Doppelgänger.
-`test/fixtures/stufen-faelle.json` ist die byte-gleiche Kopie der App-Falltabelle
-(`test/fixtures/access_level_cases.json` im `mealkat-mobile`-Repo).
+`npm test` (`node --test`), ohne Netz: SDK und `fetch` sind injizierte Doppelgänger
+(`test/support/fakes.js`). `test/fixtures/stufen-faelle.json` ist die byte-gleiche Kopie
+der App-Falltabelle (`test/fixtures/access_level_cases.json` im `mealkat-mobile`-Repo);
+nicht umformatieren (`.prettierignore`). Die Snapshot-Form teilt sich mit der App
+`test/fixtures/access-snapshot.json`. Format: `npx prettier --check .`.
