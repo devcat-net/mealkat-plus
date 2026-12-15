@@ -33,17 +33,14 @@ const toHousehold = (view, userId) => ({
 
 /**
  * `sync`: Store pruefen (immer, die Drossel gilt nur fuer den Zeitplan), Haushalt
- * abgleichen, AccessSnapshot liefern (LK 4.1.5). `previousTeamId` (optional) =
- * Team, das die Person gerade verlassen hat: wird mit abgeglichen; es ist nur ein
- * Anstoss, die Wahrheit liest `reconcile` selbst.
+ * abgleichen, AccessSnapshot liefern (LK 4.1.5). Das Vorgaenger-Team gleicht der
+ * Ereignis-Pfad (`teams.*.memberships.*.delete`) ab; aus dem Body wird nichts
+ * Team-bezogenes uebernommen.
  */
-async function sync(deps, userId, body) {
+async function sync(deps, userId) {
   const account = await refreshStore(deps, userId, { force: true });
   const memberships = await readable(() => deps.teams.userMemberships(userId));
-  const previous =
-    typeof body?.previousTeamId === 'string' ? body.previousTeamId : null;
   const teamId = activeTeamId(memberships);
-  if (previous && previous !== teamId) await reconcile(deps, previous);
   const view = teamId ? await reconcile(deps, teamId) : null;
   const trialImportsUsed = await readable(() => readTrialUsed(deps.db, userId));
   const household =

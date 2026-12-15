@@ -130,21 +130,20 @@ test('sync: Haushalt der Person ist der beigetretene, nicht der eigene', async (
   assert.equal(out.body.household.isOwner, false);
 });
 
-test('sync: previousTeamId wird mit abgeglichen (Teamwechsel)', async () => {
+test('sync: previousTeamId aus dem Body wird ignoriert (nichts Fremdes abgleichen)', async () => {
   const w = makeWorld();
   for (const u of ['me', 'o', 'p']) w.addUser(u, { createdAt: OLD });
   w.addTeam('old', [['o', 'owner'], ['p']]);
   w.addTeam('new', [['me', 'owner']]);
   await call(w, 'me', { action: 'sync', previousTeamId: 'old' });
-  assert.ok((await w.deps.db.get('households', 'old')).graceEndsAt); // alter Haushalt jetzt ungedeckt, 2 Personen
+  assert.equal(await w.deps.db.get('households', 'old'), null);
 });
 
 test('sync: Team fehlt (Aufloesung laeuft) -> household null, Nachzug angestossen', async () => {
   const w = makeWorld();
   w.addUser('u1', { createdAt: OLD });
-  const out = await call(w, 'u1', { action: 'sync', previousTeamId: 'gone' });
+  const out = await call(w, 'u1', { action: 'sync' });
   assert.equal(out.body.household, null);
-  assert.deepEqual(w.finished, ['gone']);
 });
 
 // ── inviteStatus ────────────────────────────────────────────────────────────
