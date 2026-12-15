@@ -59,6 +59,29 @@ test('Weiche: unbekannte Aktion -> BAD_REQUEST 400', async () => {
   assert.equal(out.body.code, 'BAD_REQUEST');
 });
 
+test('Weiche: Prototyp-Namen loesen nie eine Aktion auf (kein Geheimnis-Leck)', async () => {
+  for (const action of [
+    'constructor',
+    'toString',
+    '__proto__',
+    'hasOwnProperty',
+    'valueOf',
+  ]) {
+    const deps = { ...spyDeps(), revenueCatKey: 'sk_SECRET' };
+    const out = await handle(
+      {
+        trigger: 'http',
+        headers: { 'x-appwrite-user-id': 'u1' },
+        body: { action },
+      },
+      deps
+    );
+    assert.equal(out.status, 400, action);
+    assert.equal(out.body.code, 'BAD_REQUEST', action);
+    assert.ok(!JSON.stringify(out).includes('sk_SECRET'), action);
+  }
+});
+
 test('Weiche: Ereignis und Zeitplan fuehren nur Abgleiche aus', async () => {
   const deps = spyDeps();
   await handle(

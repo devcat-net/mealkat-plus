@@ -26,8 +26,12 @@ export async function handle({ trigger, headers = {}, body = {} }, deps) {
       case 'http': {
         const userId = headers['x-appwrite-user-id']?.trim();
         if (!userId) return fail('UNAUTHENTICATED', 401);
-        const run = actions[body?.action];
-        if (!run) return fail('BAD_REQUEST', 400);
+        // Nur eigene Schluessel: `constructor`/`toString` etc. duerfen nie aufloesen.
+        const name = body?.action;
+        if (typeof name !== 'string' || !Object.hasOwn(actions, name)) {
+          return fail('BAD_REQUEST', 400);
+        }
+        const run = actions[name];
         const result = await run(deps, userId, body);
         return { status: 200, body: { ok: true, ...result } };
       }
