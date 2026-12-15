@@ -28,6 +28,7 @@ const toHousehold = (view, userId) => ({
   graceEndsAt: view.graceEndsAt,
   potMonth: view.potMonth,
   potUsed: view.potUsed,
+  otherPayers: view.otherPayers,
 });
 
 /**

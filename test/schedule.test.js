@@ -70,6 +70,7 @@ test('UC-TEAM-12 AC-32: Wiederholung im naechsten Lauf', async () => {
   assert.equal((await tick(w)).status, 200); // Fehler einer Einheit stoppt den Lauf nicht
   assert.ok(await w.deps.teams.get('T'));
   fail = false;
+  advance(w, 16 * 60 * 1000); // Wiederholungsfenster von 15 min (UC-SUB-06 FF-3)
   await tick(w);
   assert.equal(await w.deps.teams.get('T'), null);
   assert.equal(await row(w, 'households', 'T'), null);
@@ -91,6 +92,7 @@ test('Nachzug scheitert nach teams.delete: der naechste Lauf stellt fertig, ohne
   await tick(w);
   assert.ok(await row(w, 'households', 'T')); // Team weg, Zeile steht
   fail = false;
+  advance(w, 16 * 60 * 1000); // naechster Lauf nach dem Wiederholungsfenster
   await tick(w);
   assert.equal(await row(w, 'households', 'T'), null);
   assert.equal(notes(w).length, 2);

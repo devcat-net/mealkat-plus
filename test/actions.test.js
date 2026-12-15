@@ -83,6 +83,7 @@ test('sync: Schluessel der Beispieldateien stimmen mit der App-Form ueberein', (
       'household.graceEndsAt',
       'household.isOwner',
       'household.memberCount',
+      'household.otherPayers',
       'household.pendingCount',
       'household.potMonth',
       'household.potUsed',

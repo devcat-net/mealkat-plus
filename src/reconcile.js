@@ -1,6 +1,6 @@
 import { isCovered } from './access.js';
 import { refreshStore } from './account.js';
-import { GRACE_HOURS, HOUR_MS, TABLES } from './config.js';
+import { GRACE_HOURS, GRACE_RETRY_MS, HOUR_MS, TABLES } from './config.js';
 import { readable } from './errors.js';
 import { readPot, resetPot, securePot } from './pot.js';
 import { upsert } from './rows.js';
@@ -52,8 +52,14 @@ export async function reconcile(deps, teamId) {
   } else if (graceEndsAt) {
     if (Date.parse(graceEndsAt) <= now.getTime()) {
       // Deckung wurde oben erneut geprueft: weiter ungedeckt -> aufloesen.
-      await deps.dissolve(teamId, 'grace_expired');
-      return { dissolved: true };
+      try {
+        await deps.dissolve(teamId, 'grace_expired');
+        return { dissolved: true };
+      } catch (e) {
+        // UC-SUB-06 FF-3: bis zur gelungenen Aufloesung gilt alles wie in der Frist.
+        deps.log?.(`DISSOLVE_FAILED ${e?.code ?? ''}`);
+        graceEndsAt = new Date(now.getTime() + GRACE_RETRY_MS).toISOString();
+      }
     }
   } else if (confirmed.length > 1) {
     // gedeckt/neu -> ungedeckt mit mehr als einem Mitglied: Frist beginnt.
@@ -95,6 +101,10 @@ export async function reconcile(deps, teamId) {
   }
 
   const pot = await readPot(deps.db, teamId);
+  // Nur in der Sicht (nicht in `households`): zahlt ausser dem Eigentuemer jemand?
+  const otherPayers = accounts.filter(
+    (a) => a.userId !== ownerId && (a.store.active || a.label)
+  ).length;
   return {
     teamId,
     ownerId,
@@ -105,5 +115,6 @@ export async function reconcile(deps, teamId) {
     graceEndsAt,
     potMonth: pot?.month ?? null,
     potUsed: pot?.used ?? 0,
+    otherPayers,
   };
 }

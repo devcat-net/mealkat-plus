@@ -18,6 +18,8 @@ export const TRIAL_DAYS = 14;
 export const TRIAL_IMPORT_LIMIT = 10;
 export const POT_MONTHLY_LIMIT = 150;
 export const GRACE_HOURS = 72;
+/** Wiederholungsfenster, wenn die Aufloesung nach Fristende scheitert (UC-SUB-06 FF-3). */
+export const GRACE_RETRY_MS = 15 * 60 * 1000;
 /** Drossel: RevenueCat hoechstens stuendlich je Konto (ausser `sync`). */
 export const STORE_TTL_MS = 60 * 60 * 1000;
 

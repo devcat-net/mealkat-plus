@@ -254,3 +254,34 @@ test('Gesamtzahl Uebergangstabelle: vier Uebergaenge x gedeckt/ungedeckt', async
   assert.equal((await row(w)).coveredBy, 'a');
   assert.deepEqual(w.removedMemberships, []);
 });
+
+test('UC-SUB-06 AC-42: Aufloesung scheitert -> Frist laeuft 15 min weiter, dann gelingt sie', async () => {
+  const w = household();
+  await w.deps.db.create('households', 'T', {
+    ownerId: 'a',
+    memberIds: ['a', 'b'],
+    graceEndsAt: new Date(w.clock.getTime() - H).toISOString(),
+  });
+  let fail = true;
+  w.deps.dissolve = async (teamId, reason) => {
+    if (fail) throw new Error('boom');
+    w.dissolved.push([teamId, reason]);
+  };
+  w.rc.a = fx('expired');
+  const view = await reconcile(w.deps, 'T');
+  const retry = new Date(w.clock.getTime() + 15 * 60 * 1000).toISOString();
+  assert.equal(view.graceEndsAt, retry);
+  assert.equal((await row(w)).graceEndsAt, retry);
+  assert.deepEqual(w.notified, []);
+  fail = false;
+  advance(w, 16 * 60 * 1000);
+  assert.deepEqual(await reconcile(w.deps, 'T'), { dissolved: true });
+  assert.deepEqual(w.dissolved, [['T', 'grace_expired']]);
+});
+
+test('UC-TEAM-12 AC-10: otherPayers zaehlt Zahler ausser dem Eigentuemer', async () => {
+  const w = household();
+  assert.equal((await reconcile(w.deps, 'T')).otherPayers, 0);
+  w.users.b.labels = ['mealkatplus'];
+  assert.equal((await reconcile(w.deps, 'T')).otherPayers, 1);
+});
