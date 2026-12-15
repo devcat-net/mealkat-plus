@@ -15,15 +15,18 @@ export function makeWorld({ now = '2026-12-15T12:00:00.000Z' } = {}) {
     dissolved: [],
     finished: [],
     removedMemberships: [],
+    pushed: [],
+    permissions: {},
   };
   const table = (t) => (w.tables[t] ??= new Map());
   const err = (code) => Object.assign(new Error(`e${code}`), { code });
 
   const db = {
     get: async (t, id) => (table(t).get(id) ? { ...table(t).get(id) } : null),
-    create: async (t, id, data) => {
+    create: async (t, id, data, permissions) => {
       if (table(t).has(id)) throw err(409);
       table(t).set(id, { $id: id, ...data });
+      if (permissions) w.permissions[`${t}/${id}`] = permissions;
     },
     update: async (t, id, data) => {
       if (!table(t).has(id)) throw err(404);
@@ -32,12 +35,13 @@ export function makeWorld({ now = '2026-12-15T12:00:00.000Z' } = {}) {
     remove: async (t, id) => {
       table(t).delete(id);
     },
-    list: async (t, { eq = {}, lt = {} } = {}) =>
+    list: async (t, { eq = {}, lt = {}, limit } = {}) =>
       [...table(t).values()]
         .filter((r) => Object.entries(eq).every(([k, v]) => r[k] === v))
         .filter((r) =>
           Object.entries(lt).every(([k, v]) => r[k] != null && r[k] < v)
         )
+        .slice(0, limit)
         .map((r) => ({ ...r })),
   };
 
@@ -51,6 +55,11 @@ export function makeWorld({ now = '2026-12-15T12:00:00.000Z' } = {}) {
     },
     teams: {
       get: async (id) => (w.teams[id] ? { ...w.teams[id] } : null),
+      list: async () =>
+        Object.keys(w.teams).map((id) => ({
+          $id: id,
+          total: (w.memberships[id] ?? []).filter((m) => m.confirm).length,
+        })),
       memberships: async (id) =>
         (w.memberships[id] ?? []).map((m) => ({ ...m })),
       userMemberships: async (userId) =>
@@ -65,6 +74,7 @@ export function makeWorld({ now = '2026-12-15T12:00:00.000Z' } = {}) {
       },
       delete: async (id) => {
         delete w.teams[id];
+        delete w.memberships[id];
       },
     },
     fetch: async (url) => {
@@ -75,6 +85,11 @@ export function makeWorld({ now = '2026-12-15T12:00:00.000Z' } = {}) {
       if (r === undefined) return { ok: false, status: 404 };
       if (typeof r === 'number') return { ok: false, status: r };
       return { ok: true, status: 200, json: async () => r };
+    },
+    push: {
+      send: async (m) => {
+        w.pushed.push(m);
+      },
     },
     now: () => new Date(w.clock),
     revenueCatKey: 'sk_test',

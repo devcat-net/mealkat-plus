@@ -1,5 +1,6 @@
 import { trialEnd } from './access.js';
 import { TABLES } from './config.js';
+import { dissolveAction } from './dissolve.js';
 import { refreshStore } from './account.js';
 import { FnError, readable } from './errors.js';
 import { readPot, readTrialUsed } from './pot.js';
@@ -99,5 +100,5 @@ async function inviteStatus(deps, userId, body) {
   return { state: 'gone' };
 }
 
-/** HTTP-Aktionen (LK 4.1.5): `(deps, userId, body) -> Antwort ohne ok`. `dissolve` folgt in Schritt 28. */
-export const actions = { sync, inviteStatus };
+/** HTTP-Aktionen (LK 4.1.5): `(deps, userId, body) -> Antwort ohne ok`. */
+export const actions = { sync, inviteStatus, dissolve: dissolveAction };
