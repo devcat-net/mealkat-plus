@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { refreshStore } from '../src/account.js';
+import { subscriptionRowId } from '../src/revenuecat.js';
 import { resolveLevel } from '../src/access.js';
 import { advance, makeWorld } from './support/fakes.js';
 
@@ -137,4 +138,127 @@ test('lastDissolvedAt wird beim Neuschreiben des Anspruchs nicht ueberschrieben'
     (await w.deps.db.get('entitlements', 'u1')).lastDissolvedAt,
     '2026-12-10T08:00:00.000Z'
   );
+});
+
+// ---- RP-SUB-02-05 Schritt 2: Abo-Zeile, Halterwechsel, eigener Abschluss ----
+
+const KEY = 'app_store:mealkat_plus_monthly:2026-10-20T10:00:00Z';
+const rowOf = async (w, key = KEY) =>
+  w.deps.db.get('store_subscriptions', subscriptionRowId(key));
+
+/** K1 schliesst ab, K2 stellt das Abo danach wieder her; RevenueCat meldet es nur noch K2. */
+async function takeover(w) {
+  w.addUser('k1', { createdAt: '2026-12-01T00:00:00.000Z' });
+  w.addUser('k2', { createdAt: '2026-12-13T00:00:00.000Z' }); // Testzeit laeuft
+  w.rc.k1 = fx('active');
+  await refreshStore(w.deps, 'k1', { force: true });
+  w.rc.k2 = fx('active');
+  w.rc.k1 = fx('no-entitlement');
+  return refreshStore(w.deps, 'k2', { force: true });
+}
+
+test('UC-SUB-02 AC-21: Abo wandert zum zuletzt wiederherstellenden Konto', async () => {
+  const w = makeWorld();
+  const acc = await takeover(w);
+  const row = await rowOf(w);
+  assert.equal(row.holderId, 'k2');
+  assert.equal(row.purchaserId, 'k1');
+  assert.deepEqual(acc.previousHolders, ['k1']);
+});
+
+test('UC-SUB-02 AC-25: uebernommenes Abo beendet die Testzeit nie, auch bei spaeterem Abgleich', async () => {
+  const w = makeWorld();
+  const acc = await takeover(w);
+  assert.equal(acc.storeFirstSeenAt, null);
+  advance(w, 2 * 60 * 60 * 1000);
+  const later = await refreshStore(w.deps, 'k2', { force: true });
+  assert.equal(later.storeFirstSeenAt, null);
+  assert.equal(later.previousHolders.length, 0);
+  assert.equal(
+    (await w.deps.db.get('entitlements', 'k2')).storeFirstSeenAt,
+    null
+  );
+});
+
+test('UC-SUB-02 AC-5: Testzeit wird nur einmal je Konto beendet', async () => {
+  const w = makeWorld();
+  w.addUser('u1');
+  w.rc.u1 = fx('expired');
+  const first = await refreshStore(w.deps, 'u1', { force: true });
+  assert.equal(first.storeFirstSeenAt, '2026-12-01T09:00:00.000Z');
+  w.rc.u1 = fx('two-subscriptions'); // spaeteres, eigenes zweites Abo
+  const later = await refreshStore(w.deps, 'u1', { force: true });
+  assert.equal(later.storeFirstSeenAt, '2026-12-01T09:00:00.000Z');
+  assert.equal(
+    (await w.deps.db.get('entitlements', 'u1')).storeFirstSeenAt,
+    '2026-12-01T09:00:00.000Z'
+  );
+});
+
+test('UC-SUB-02 AC-30: das bisherige Konto ist sofort inaktiv', async () => {
+  const w = makeWorld();
+  await takeover(w);
+  const e1 = await w.deps.db.get('entitlements', 'k1');
+  assert.equal(e1.storeActive, false);
+  assert.equal(e1.storeCheckedAt, w.deps.now().toISOString());
+});
+
+test('409 beim Anlegen der Abo-Zeile: vorhandene Zeile gilt, kein Halterwechsel', async () => {
+  const w = makeWorld();
+  w.addUser('k1');
+  w.addUser('k2');
+  w.rc.k2 = fx('active');
+  const create = w.deps.db.create;
+  w.deps.db.create = async (t, id, data, p) => {
+    if (t === 'store_subscriptions') {
+      await create(t, id, { purchaserId: 'k1', holderId: 'k1' }); // gleichzeitig angelegt
+    }
+    return create(t, id, data, p);
+  };
+  const acc = await refreshStore(w.deps, 'k2', { force: true });
+  assert.equal((await rowOf(w)).holderId, 'k2');
+  assert.equal((await rowOf(w)).purchaserId, 'k1');
+  assert.deepEqual(acc.previousHolders, ['k1']);
+});
+
+test('Vorbesitzer-Abruf ist eine Ebene: keine Halterpflege, keine Folgeabrufe', async () => {
+  const w = makeWorld();
+  w.addUser('k1');
+  w.addUser('k2');
+  w.rc.k1 = fx('active');
+  await refreshStore(w.deps, 'k1', { force: true });
+  w.rc.k2 = fx('active');
+  w.rc.k1 = fx('active'); // RevenueCat meldet das Abo (noch) beiden
+  await refreshStore(w.deps, 'k2', { force: true });
+  assert.equal((await rowOf(w)).holderId, 'k2'); // k1 holt es nicht zurueck
+  assert.equal(w.rcCalls.length, 3);
+});
+
+test('Bestandsabo ohne Zeile gilt als eigener Abschluss', async () => {
+  const w = makeWorld();
+  w.addUser('u1');
+  w.rc.u1 = fx('active');
+  const acc = await refreshStore(w.deps, 'u1', { force: true });
+  assert.equal(acc.storeFirstSeenAt, '2026-10-20T10:00:00.000Z');
+  assert.deepEqual(await rowOf(w), {
+    $id: subscriptionRowId(KEY),
+    purchaserId: 'u1',
+    holderId: 'u1',
+  });
+});
+
+test('Fehler beim Vorbesitzer-Abruf bricht den Abruf des neuen Halters nicht ab', async () => {
+  const w = makeWorld();
+  w.addUser('k1');
+  w.addUser('k2');
+  w.rc.k1 = fx('active');
+  await refreshStore(w.deps, 'k1', { force: true });
+  w.rc.k2 = fx('active');
+  w.rc.k1 = 500;
+  const logs = [];
+  w.deps.log = (m) => logs.push(m);
+  const acc = await refreshStore(w.deps, 'k2', { force: true });
+  assert.equal(acc.store.active, true);
+  assert.deepEqual(acc.previousHolders, ['k1']);
+  assert.ok(logs.some((m) => m.startsWith('TAKEOVER_REFRESH_FAILED')));
 });
