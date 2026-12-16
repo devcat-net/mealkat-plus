@@ -235,7 +235,7 @@ test('Label deckt ohne Abo (coverSource label, kein coverEndsAt)', async () => {
   );
 });
 
-test('coverEndsAt: nur ohne Label und ohne Verlaengerung', async () => {
+test('UC-SUB-05 AC-9: Stand des Haushalts nach der Kuendigung des Zahlers (coverEndsAt nur ohne Label und ohne Verlaengerung)', async () => {
   const w = household();
   w.rc.a = fx('unsubscribed'); // laeuft 2026-12-20 aus, verlaengert nicht
   const view = await reconcile(w.deps, 'T');
@@ -284,4 +284,98 @@ test('UC-TEAM-12 AC-10: otherPayers zaehlt Zahler ausser dem Eigentuemer', async
   assert.equal((await reconcile(w.deps, 'T')).otherPayers, 0);
   w.users.b.labels = ['mealkatplus'];
   assert.equal((await reconcile(w.deps, 'T')).otherPayers, 1);
+});
+
+/** Frist des Haushalts ist abgelaufen (Zeile `households` mit vergangenem Fristende). */
+const graceOver = (w) =>
+  w.deps.db.create('households', 'T', {
+    ownerId: 'a',
+    memberIds: ['a', 'b'],
+    coveredBy: null,
+    graceEndsAt: new Date(w.clock.getTime() - H).toISOString(),
+  });
+
+test('UC-SUB-02 AC-27: ein Abo in der Frist beendet die Frist fuer alle', async () => {
+  const w = household();
+  await graceOver(w);
+  // b hat in der Frist abgeschlossen; sein Server-Vermerk fehlt (sync scheiterte)
+  w.addUser('b', { createdAt: OLD });
+  w.rc.b = fx('active');
+  delete w.rc.a;
+  await w.deps.db.create('entitlements', 'b', {
+    storeActive: false,
+    storeCheckedAt: new Date(w.clock.getTime() - 60 * 1000).toISOString(),
+  });
+  const view = await reconcile(w.deps, 'T');
+  assert.deepEqual(w.dissolved, []);
+  assert.equal(view.coveredBy, 'b');
+  assert.equal(view.graceEndsAt, null);
+  assert.equal((await row(w)).graceEndsAt, null);
+});
+
+test('UC-SUB-02 AC-28: nach einem Abo in der Frist wird der Haushalt nicht aufgeloest', async () => {
+  const w = household();
+  delete w.rc.a;
+  w.rc.b = fx('active');
+  await graceOver(w);
+  assert.notDeepEqual(await reconcile(w.deps, 'T'), { dissolved: true });
+  advance(w, 5 * H);
+  assert.notDeepEqual(await reconcile(w.deps, 'T'), { dissolved: true });
+  assert.deepEqual(w.dissolved, []);
+});
+
+test('UC-SUB-02 AC-29: gescheiterter Vermerk loest trotzdem nicht auf', async () => {
+  const w = household();
+  await graceOver(w);
+  // Eintrag von a ist veraltet (inaktiv, eben geprueft), RevenueCat meldet aktiv
+  await w.deps.db.create('entitlements', 'a', {
+    storeActive: false,
+    storeCheckedAt: new Date(w.clock.getTime() - 60 * 1000).toISOString(),
+  });
+  const view = await reconcile(w.deps, 'T');
+  assert.deepEqual(w.dissolved, []);
+  assert.equal(view.coveredBy, 'a');
+});
+
+test('UC-SUB-02 AC-31: ausstehender Kauf haelt die Aufloesung nicht auf', async () => {
+  const w = household();
+  delete w.rc.a; // RevenueCat kennt den wartenden Kauf nicht
+  await graceOver(w);
+  assert.deepEqual(await reconcile(w.deps, 'T'), { dissolved: true });
+  assert.deepEqual(w.dissolved, [['T', 'grace_expired']]);
+});
+
+test('Vor dem Fristende gilt die Stunden-Drossel, danach nicht', async () => {
+  const w = household();
+  await reconcile(w.deps, 'T'); // Zeile + Stand bei RevenueCat: 2 Abrufe (a, b)
+  const base = w.rcCalls.length;
+  await reconcile(w.deps, 'T');
+  assert.equal(w.rcCalls.length, base); // gedrosselt
+  await w.deps.db.update('households', 'T', {
+    graceEndsAt: new Date(w.clock.getTime() - 1000).toISOString(),
+  });
+  await reconcile(w.deps, 'T');
+  assert.equal(w.rcCalls.length, base + 2); // Fristende: beide frisch
+});
+
+test('UC-SUB-05 AC-23: Deckung nach dem Enddatum', async () => {
+  const w = household();
+  w.rc.a = fx('unsubscribed'); // endet 2026-12-20
+  advance(w, 6 * 24 * H);
+  const alone = await reconcile(w.deps, 'T');
+  assert.equal(alone.coveredBy, null); // niemand deckt: es folgt die Frist
+  const w2 = household({ b: { labels: ['mealkatplus'] } });
+  w2.rc.a = fx('unsubscribed');
+  advance(w2, 6 * 24 * H);
+  assert.equal((await reconcile(w2.deps, 'T')).coveredBy, 'b'); // Label deckt
+});
+
+test('UC-SUB-05 AC-24: nach dem Ende beginnt fuer den Haushalt die Frist', async () => {
+  const w = household();
+  w.rc.a = fx('unsubscribed'); // endet 2026-12-20, gestern vorbei
+  advance(w, 6 * 24 * H);
+  const view = await reconcile(w.deps, 'T');
+  const expected = new Date(w.clock.getTime() + 72 * H).toISOString();
+  assert.equal(view.graceEndsAt, expected);
+  assert.equal(w.notified[0].type, 'household_grace');
 });
