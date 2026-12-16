@@ -146,6 +146,91 @@ test('sync: Team fehlt (Aufloesung laeuft) -> household null, Nachzug angestosse
   assert.equal(out.body.household, null);
 });
 
+// ── Zahler-Wechsel (RP-SUB-02-05 Schritt 3) ─────────────────────────────────
+
+const SUB = { expires: '2027-12-15T10:00:00Z' };
+
+/** K1 zahlt und ist Eigentuemer von T (mit Mitglied M); K2 stellt das Abo danach wieder her. */
+async function takeoverWorld({ k2InT = false } = {}) {
+  const w = makeWorld({ now: '2026-12-15T10:00:00.000Z' });
+  for (const u of ['k1', 'k2', 'm']) w.addUser(u, { createdAt: OLD });
+  w.addTeam('T', k2InT ? [['k1', 'owner'], ['k2']] : [['k1', 'owner'], ['m']]);
+  w.rc.k1 = subscriber(SUB);
+  await call(w, 'k1', { action: 'sync' }); // K1 deckt T
+  assert.equal((await w.deps.db.get('households', 'T')).coveredBy, 'k1');
+  w.rc.k2 = subscriber(SUB);
+  delete w.rc.k1; // RevenueCat meldet das Abo nur noch K2
+  return w;
+}
+
+test('UC-SUB-02 AC-22: das bisherige Konto ist nicht mehr Zahler', async () => {
+  const w = await takeoverWorld();
+  await call(w, 'k2', { action: 'sync' });
+  const out = await call(w, 'k1', { action: 'sync' });
+  assert.equal(out.body.account.store.active, false);
+});
+
+test('UC-SUB-02 AC-23: der Haushalt des bisherigen Kontos kommt in die Frist', async () => {
+  const w = await takeoverWorld();
+  await call(w, 'k2', { action: 'sync' });
+  const row = await w.deps.db.get('households', 'T');
+  assert.equal(row.coveredBy ?? null, null);
+  assert.equal(row.graceEndsAt, '2026-12-18T10:00:00.000Z');
+  assert.deepEqual(
+    w.notified.map((n) => [n.type, n.teamId]),
+    [['household_grace', 'T']]
+  );
+});
+
+test('UC-SUB-02 AC-24: zwei Konten im selben Haushalt - keine Unterbrechung', async () => {
+  const w = await takeoverWorld({ k2InT: true });
+  const out = await call(w, 'k2', { action: 'sync' });
+  const row = await w.deps.db.get('households', 'T');
+  assert.equal(row.coveredBy, 'k2');
+  assert.equal(row.graceEndsAt ?? null, null);
+  assert.equal(out.body.household.coveredBy, 'k2');
+  assert.deepEqual(w.notified, []);
+});
+
+test('UC-SUB-02 AC-19: Vermerk nachholen ist idempotent', async () => {
+  const w = await takeoverWorld();
+  await call(w, 'k2', { action: 'sync' });
+  const before = await w.deps.db.get('households', 'T');
+  const first = await call(w, 'k2', { action: 'sync' });
+  assert.equal(first.status, 200);
+  assert.deepEqual(await w.deps.db.get('households', 'T'), before);
+  assert.equal(w.notified.length, 1);
+  assert.equal(w.tables.store_subscriptions.size, 1);
+});
+
+test('sync: Fehler bei den Haushalten des Vorbesitzers bricht nicht ab (TAKEOVER_FAILED)', async () => {
+  const w = await takeoverWorld();
+  const logs = [];
+  w.deps.log = (m) => logs.push(m);
+  const real = w.deps.teams.userMemberships;
+  w.deps.teams.userMemberships = async (id) => {
+    if (id === 'k1') throw new Error('down');
+    return real(id);
+  };
+  const out = await call(w, 'k2', { action: 'sync' });
+  assert.equal(out.status, 200);
+  assert.equal(out.body.account.store.active, true);
+  assert.ok(logs.some((m) => m.startsWith('TAKEOVER_FAILED')));
+});
+
+test('sync: Body-Felder zu Vorbesitzern oder Teams werden ignoriert', async () => {
+  const w = await takeoverWorld();
+  const out = await call(w, 'm', {
+    action: 'sync',
+    previousHolders: ['k1'],
+    holderId: 'k1',
+    teamId: 'T',
+  });
+  assert.equal(out.status, 200);
+  assert.equal(out.body.account.store.active, false);
+  assert.equal((await w.deps.db.get('households', 'T')).coveredBy, 'k1');
+});
+
 // ── inviteStatus ────────────────────────────────────────────────────────────
 
 function inviteWorld() {

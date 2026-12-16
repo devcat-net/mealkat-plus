@@ -33,12 +33,26 @@ const toHousehold = (view, userId) => ({
 
 /**
  * `sync`: Store pruefen (immer, die Drossel gilt nur fuer den Zeitplan), Haushalt
- * abgleichen, AccessSnapshot liefern (LK 4.1.5). Das Vorgaenger-Team gleicht der
+ * abgleichen, AccessSnapshot liefern (LK 4.1.5). Hat der Aufrufer ein Abo von
+ * einem anderen Konto uebernommen, werden zuerst dessen Haushalte abgeglichen
+ * (Fehler dort brechen nichts ab, Log TAKEOVER_FAILED). Das Vorgaenger-Team gleicht der
  * Ereignis-Pfad (`teams.*.memberships.*.delete`) ab; aus dem Body wird nichts
  * Team-bezogenes uebernommen.
  */
 async function sync(deps, userId) {
+  // Reihenfolge ist Vertrag (LK 4.1.2): 1 Store des Aufrufers (schreibt Abo-Zeile
+  // und Halter zuerst), 2 Haushalte der Vorbesitzer, 3 eigener Haushalt.
   const account = await refreshStore(deps, userId, { force: true });
+  for (const holder of account.previousHolders) {
+    try {
+      const theirs = await deps.teams.userMemberships(holder);
+      for (const m of theirs.filter((x) => x.confirm === true)) {
+        await reconcile(deps, m.teamId);
+      }
+    } catch (e) {
+      deps.log?.(`TAKEOVER_FAILED ${e?.code ?? ''}`);
+    }
+  }
   const memberships = await readable(() => deps.teams.userMemberships(userId));
   const teamId = activeTeamId(memberships);
   const view = teamId ? await reconcile(deps, teamId) : null;
