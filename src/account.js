@@ -29,9 +29,14 @@ export async function refreshStore(deps, userId, { force = false } = {}) {
     };
   } else {
     const rc = await fetchStore(deps.fetch, deps.revenueCatKey, userId, now);
+    const { subscriptions: _subs, ...rest } = rc;
     s = {
-      ...rc,
-      storeFirstSeenAt: row?.storeFirstSeenAt ?? rc.storeFirstSeenAt,
+      ...rest,
+      // Zwischenstand (Schritt 1): Schritt 2 rechnet nur eigene Abschluesse.
+      storeFirstSeenAt:
+        row?.storeFirstSeenAt ??
+        rc.subscriptions.map((x) => x.originalPurchaseDate).sort()[0] ??
+        null,
     };
     await readable(() =>
       upsert(deps.db, TABLES.entitlements, userId, {
