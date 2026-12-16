@@ -32,11 +32,15 @@ export async function reconcile(deps, teamId) {
   const all = await readable(() => deps.teams.memberships(teamId));
   const confirmed = all.filter((m) => m.confirm === true);
   const pending = all.filter((m) => m.confirm !== true);
+  const prev = await readable(() => deps.db.get(TABLES.households, teamId));
+  // Frist abgelaufen: jeden Zahler frisch fragen (GR-8, Entscheidung 8), die
+  // Stunden-Drossel gilt nur davor. Hoechstens 6 Abrufe je ablaufendem Haushalt.
+  const graceOver =
+    !!prev?.graceEndsAt && Date.parse(prev.graceEndsAt) <= now.getTime();
   const accounts = await Promise.all(
-    confirmed.map((m) => refreshStore(deps, m.userId))
+    confirmed.map((m) => refreshStore(deps, m.userId, { force: graceOver }))
   );
   const cover = isCovered(accounts);
-  const prev = await readable(() => deps.db.get(TABLES.households, teamId));
   const memberIds = confirmed.map((m) => m.userId);
   const ownerId =
     confirmed.find((m) => m.roles?.includes('owner'))?.userId ?? null;

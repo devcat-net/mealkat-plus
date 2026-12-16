@@ -7,6 +7,7 @@ export const TABLES = {
   aiUsage: 'ai_usage',
   invitations: 'invitations',
   notifications: 'notifications',
+  storeSubscriptions: 'store_subscriptions',
 };
 
 /** Konto-Label, das Plus ohne Abo freischaltet (MEAL-99). */

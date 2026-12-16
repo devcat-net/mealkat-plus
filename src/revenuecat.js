@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { ENTITLEMENT_ID } from './config.js';
 import { sourceUnavailable } from './errors.js';
 
@@ -13,27 +15,34 @@ const iso = (v) => (v ? new Date(v).toISOString() : null);
  * - abgelaufen, grace_period_expires_date > jetzt -> aktiv (Nachversuch, GR-11), until = Grace-Ende
  * - sonst inaktiv, until = expires_date
  * storeWillRenew: Abo des Entitlements ohne unsubscribe_detected_at/refunded_at.
- * storeFirstSeenAt: fruehestes original_purchase_date aller nicht erstatteten Abos.
+ * subscriptions: alle nicht erstatteten Abos als {key, originalPurchaseDate}; der
+ * Schluessel ist `<store>:<product_identifier>:<original_purchase_date>`. Den
+ * Abschluss (storeFirstSeenAt) rechnet `refreshStore` aus den eigenen Abos.
  */
+/** Zeilen-ID der Tabelle `store_subscriptions`: sha1 des Abo-Schluessels, 36 Zeichen. */
+export function subscriptionRowId(key) {
+  return createHash('sha1').update(key).digest('hex').slice(0, 36);
+}
+
 export function parseSubscriber(json, now) {
   const t = new Date(now).getTime();
   const sub = json?.subscriber ?? {};
   const ent = sub.entitlements?.[ENTITLEMENT_ID];
   const subs = sub.subscriptions ?? {};
 
-  const firsts = Object.values(subs)
-    .filter((s) => !s.refunded_at && s.original_purchase_date)
-    .map((s) => Date.parse(s.original_purchase_date));
-  const storeFirstSeenAt = firsts.length
-    ? new Date(Math.min(...firsts)).toISOString()
-    : null;
+  const subscriptions = Object.entries(subs)
+    .filter(([, s]) => !s.refunded_at && s.original_purchase_date)
+    .map(([product, s]) => ({
+      key: `${s.store}:${product}:${s.original_purchase_date}`,
+      originalPurchaseDate: iso(s.original_purchase_date),
+    }));
 
   if (!ent) {
     return {
       storeActive: false,
       storeUntil: null,
       storeWillRenew: false,
-      storeFirstSeenAt,
+      subscriptions,
     };
   }
   const expires = ent.expires_date ? Date.parse(ent.expires_date) : null;
@@ -58,7 +67,7 @@ export function parseSubscriber(json, now) {
   const own = subs[ent.product_identifier];
   const storeWillRenew =
     !!own && !own.unsubscribe_detected_at && !own.refunded_at;
-  return { storeActive, storeUntil, storeWillRenew, storeFirstSeenAt };
+  return { storeActive, storeUntil, storeWillRenew, subscriptions };
 }
 
 /**

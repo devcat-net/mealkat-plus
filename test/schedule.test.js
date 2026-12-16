@@ -105,7 +105,12 @@ test('Zahler: Grenze 50 je Lauf, Rest im naechsten Lauf', async () => {
   for (let i = 0; i < 51; i++) {
     const id = `p${String(i).padStart(2, '0')}`;
     w.addUser(id, { createdAt: OLD });
-    w.rc[id] = subscriber({ expires: '2027-12-15T10:00:00Z' });
+    // je Konto ein eigenes Abo, sonst wandert eines zwischen den Konten (Halterwechsel)
+    w.rc[id] = subscriber({
+      expires: '2027-12-15T10:00:00Z',
+      original: `2026-10-${String((i % 28) + 1).padStart(2, '0')}T10:00:00Z`,
+      product: `plus_${id}`,
+    });
     await w.deps.db.create('entitlements', id, {
       storeActive: true,
       storeUntil: '2026-12-20T00:00:00.000Z',

@@ -36,6 +36,22 @@ Antwort sonst `{ok:false, code}`. Codes: `UNAUTHENTICATED` 401, `BAD_REQUEST` 40
 `SOURCE_UNAVAILABLE` 503, `NOT_INVITED` 403, `NOT_OWNER` 403, `SERVER_ERROR` 500
 (bei `dissolve` vor `teams.delete`: nichts geändert).
 
+## Zahler-Wechsel und Fristende (RP-SUB-02-05)
+
+Jeder RevenueCat-Abruf (`sync`, `reconcile`, Zeitplan) pflegt je Abo eine Zeile in
+`store_subscriptions`: `purchaserId` (Konto des Abschlusses) und `holderId` (Konto, bei dem
+RevenueCat das Abo zuletzt gemeldet hat). Wechselt der Halter, wird das alte Konto
+Vorbesitzer und sofort frisch gelesen (eine Ebene, kein weiterer Vorbesitzer). In `sync`
+gilt die feste Reihenfolge: Store des Aufrufers, Haushalte der Vorbesitzer (Fehler nur Log
+`TAKEOVER_FAILED`), eigener Haushalt. `entitlements.storeFirstSeenAt` zählt nur eigene
+Abschlüsse (`purchaserId` = Konto) und wird einmal gesetzt; ein übernommenes Abo beendet die
+Testzeit nie. Im Fristende-Zweig von `reconcile` (`households.graceEndsAt` ≤ jetzt) wird jedes
+bestätigte Mitglied ohne Stunden-Drossel bei RevenueCat gefragt (höchstens 6 Abrufe).
+**Die Tabelle `store_subscriptions` muss vor dem Deploy existieren** (Spalten `purchaserId`,
+`holderId` je string 36, Pflicht; Zeilen-ID = sha1 des Schlüssels
+`<store>:<product_identifier>:<original_purchase_date>`, 36 Zeichen; Permissions `[]`),
+sonst scheitert jeder `sync` mit `SOURCE_UNAVAILABLE`.
+
 ## Auflösen
 
 Grund und Mitglieder in `households` festhalten → `teams.delete` → wiederholbarer
@@ -60,7 +76,7 @@ Auflösung, so hilft jede Reihenfolge der Ereignisse.
 
 ## Tabellen
 
-`entitlements`, `households`, `ai_usage` (nur Server, ohne Rechte); schreibt zusätzlich
+`entitlements`, `households`, `ai_usage`, `store_subscriptions` (nur Server, ohne Rechte); schreibt zusätzlich
 `notifications` (Typ `household_grace`/`household_dissolved`, `targetType: household`,
 Zeilen-ID = sha1(Typ, Team, Empfänger) auf 36 Zeichen; Push nur bei neuer Zeile,
 `prefs.pushEnabled` und Push-Ziel) und liest `invitations`. Die Enum-Werte der

@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fetchStore, parseSubscriber } from '../src/revenuecat.js';
+import {
+  fetchStore,
+  parseSubscriber,
+  subscriptionRowId,
+} from '../src/revenuecat.js';
 
 const NOW = '2026-12-15T12:00:00.000Z';
 const fx = (n) =>
@@ -31,13 +35,34 @@ test('V-3: storeWillRenew nur ohne Kuendigung und Erstattung', () => {
   assert.equal(parseSubscriber(fx('refunded'), NOW).storeWillRenew, false);
 });
 
-test('V-3: storeFirstSeenAt = frueheste original_purchase_date ohne erstattete Abos', () => {
-  assert.equal(
-    parseSubscriber(fx('expired'), NOW).storeFirstSeenAt,
-    '2026-12-01T09:00:00.000Z'
+test('RP-SUB-02-05 Schritt 1: subscriptions = nicht erstattete Abos mit Schluessel', () => {
+  assert.deepEqual(parseSubscriber(fx('expired'), NOW).subscriptions, [
+    {
+      key: 'app_store:mealkat_plus_monthly:2026-12-01T09:00:00Z',
+      originalPurchaseDate: '2026-12-01T09:00:00.000Z',
+    },
+  ]);
+  assert.deepEqual(parseSubscriber(fx('refunded'), NOW).subscriptions, []);
+  assert.deepEqual(parseSubscriber({}, NOW).subscriptions, []);
+  assert.equal(parseSubscriber(fx('active'), NOW).storeFirstSeenAt, undefined);
+});
+
+test('RP-SUB-02-05 Schritt 1: zwei Abos ergeben zwei Schluessel', () => {
+  const got = parseSubscriber(fx('two-subscriptions'), NOW).subscriptions;
+  assert.deepEqual(
+    got.map((s) => s.key),
+    [
+      'play_store:mealkat_plus_monthly:2026-10-20T10:00:00Z',
+      'app_store:mealkat_plus_yearly:2026-12-01T09:00:00Z',
+    ]
   );
-  assert.equal(parseSubscriber(fx('refunded'), NOW).storeFirstSeenAt, null);
-  assert.equal(parseSubscriber({}, NOW).storeFirstSeenAt, null);
+});
+
+test('RP-SUB-02-05 Schritt 1: Zeilen-ID ist stabil, 36 Zeichen, je Schluessel verschieden', () => {
+  const [a, b] = parseSubscriber(fx('two-subscriptions'), NOW).subscriptions;
+  assert.equal(subscriptionRowId(a.key), subscriptionRowId(a.key));
+  assert.equal(subscriptionRowId(a.key).length, 36);
+  assert.notEqual(subscriptionRowId(a.key), subscriptionRowId(b.key));
 });
 
 const respond = (status, json) => async () => ({
