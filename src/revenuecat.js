@@ -7,6 +7,11 @@ const BASE = 'https://api.revenuecat.com/v1/subscribers/';
 
 const iso = (v) => (v ? new Date(v).toISOString() : null);
 
+/** Zeilen-ID der Tabelle `store_subscriptions`: sha1 des Abo-Schluessels, 36 Zeichen. */
+export function subscriptionRowId(key) {
+  return createHash('sha1').update(key).digest('hex').slice(0, 36);
+}
+
 /**
  * Regel V-3 (Messprotokoll) auf die Antwort von GET /v1/subscribers/<id>:
  * - Entitlement fehlt -> inaktiv
@@ -19,11 +24,6 @@ const iso = (v) => (v ? new Date(v).toISOString() : null);
  * Schluessel ist `<store>:<product_identifier>:<original_purchase_date>`. Den
  * Abschluss (storeFirstSeenAt) rechnet `refreshStore` aus den eigenen Abos.
  */
-/** Zeilen-ID der Tabelle `store_subscriptions`: sha1 des Abo-Schluessels, 36 Zeichen. */
-export function subscriptionRowId(key) {
-  return createHash('sha1').update(key).digest('hex').slice(0, 36);
-}
-
 export function parseSubscriber(json, now) {
   const t = new Date(now).getTime();
   const sub = json?.subscriber ?? {};

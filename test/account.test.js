@@ -262,3 +262,72 @@ test('Fehler beim Vorbesitzer-Abruf bricht den Abruf des neuen Halters nicht ab'
   assert.deepEqual(acc.previousHolders, ['k1']);
   assert.ok(logs.some((m) => m.startsWith('TAKEOVER_REFRESH_FAILED')));
 });
+
+test('Upsert der entitlements scheitert: Halter bleibt, Wiederholung erkennt den Vorbesitzer', async () => {
+  const w = makeWorld();
+  w.addUser('k1');
+  w.addUser('k2');
+  w.rc.k1 = fx('active');
+  await refreshStore(w.deps, 'k1', { force: true });
+  w.rc.k2 = fx('active');
+  w.rc.k1 = fx('no-entitlement');
+  const update = w.deps.db.update;
+  const create = w.deps.db.create;
+  let broken = true;
+  const guard = (fn) => async (t, id, data, p) => {
+    if (broken && t === 'entitlements' && id === 'k2') {
+      throw Object.assign(new Error('down'), { code: 500 });
+    }
+    return fn(t, id, data, p);
+  };
+  w.deps.db.update = guard(update);
+  w.deps.db.create = guard(create);
+  await assert.rejects(refreshStore(w.deps, 'k2', { force: true }));
+  assert.equal((await rowOf(w)).holderId, 'k1');
+  broken = false;
+  const acc = await refreshStore(w.deps, 'k2', { force: true });
+  assert.deepEqual(acc.previousHolders, ['k1']);
+  assert.equal((await rowOf(w)).holderId, 'k2');
+});
+
+test('Vorbesitzer-Abruf scheitert: storeCheckedAt zurueckgesetzt, auch ohne Zuruecksetzen kein Abbruch', async () => {
+  const w = makeWorld();
+  w.addUser('k1');
+  w.addUser('k2');
+  w.rc.k1 = fx('active');
+  await refreshStore(w.deps, 'k1', { force: true });
+  w.rc.k2 = fx('active');
+  w.rc.k1 = 500;
+  const logs = [];
+  w.deps.log = (m) => logs.push(m);
+  await refreshStore(w.deps, 'k2', { force: true });
+  assert.equal(
+    (await w.deps.db.get('entitlements', 'k1')).storeCheckedAt,
+    null
+  );
+  // ohne Drossel: der naechste (nicht erzwungene) Abruf fragt RevenueCat neu
+  w.rc.k1 = fx('no-entitlement');
+  const before = w.rcCalls.length;
+  const acc = await refreshStore(w.deps, 'k1');
+  assert.equal(w.rcCalls.length, before + 1);
+  assert.equal(acc.store.active, false);
+
+  // Zuruecksetzen scheitert selbst: nur loggen
+  const w2 = makeWorld();
+  w2.addUser('k1');
+  w2.addUser('k2');
+  w2.rc.k1 = fx('active');
+  await refreshStore(w2.deps, 'k1', { force: true });
+  w2.rc.k2 = fx('active');
+  w2.rc.k1 = 500;
+  const log2 = [];
+  w2.deps.log = (m) => log2.push(m);
+  const update = w2.deps.db.update;
+  w2.deps.db.update = async (t, id, ...r) => {
+    if (t === 'entitlements' && id === 'k1') throw new Error('down');
+    return update(t, id, ...r);
+  };
+  const ok = await refreshStore(w2.deps, 'k2', { force: true });
+  assert.equal(ok.store.active, true);
+  assert.ok(log2.includes('TAKEOVER_RESET_FAILED'));
+});

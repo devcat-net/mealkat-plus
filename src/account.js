@@ -7,11 +7,14 @@ import { upsert } from './rows.js';
 /**
  * Pflegt `store_subscriptions` fuer die Abos des Kontos (LK 4.1.2): fehlende Zeile
  * -> eigener Abschluss (409 -> neu lesen); anderer Halter -> Halter wird `userId`,
- * der alte Halter ist Vorbesitzer. Gibt die Vorbesitzer und den fruehesten eigenen
- * Abschluss (`purchaserId = userId`) zurueck.
+ * der alte Halter ist Vorbesitzer. Gibt die Vorbesitzer, den fruehesten eigenen
+ * Abschluss (`purchaserId = userId`) und die noch umzuschreibenden Zeilen zurueck;
+ * der Halter wird erst nach dem Upsert der `entitlements` umgeschrieben, damit ein
+ * Wiederholen nach einem Fehler den Vorbesitzer erneut erkennt.
  */
 async function trackSubscriptions(deps, userId, subscriptions) {
   const previousHolders = new Set();
+  const rewrites = [];
   let firstOwn = null;
   for (const { key, originalPurchaseDate } of subscriptions) {
     const id = subscriptionRowId(key);
@@ -28,9 +31,7 @@ async function trackSubscriptions(deps, userId, subscriptions) {
     }
     if (row.holderId !== userId) {
       previousHolders.add(row.holderId);
-      await readable(() =>
-        deps.db.update(TABLES.storeSubscriptions, id, { holderId: userId })
-      );
+      rewrites.push(id); // erst nach dem Upsert der entitlements schreiben
     }
     if (
       row.purchaserId === userId &&
@@ -39,7 +40,7 @@ async function trackSubscriptions(deps, userId, subscriptions) {
       firstOwn = originalPurchaseDate;
     }
   }
-  return { previousHolders: [...previousHolders], firstOwn };
+  return { previousHolders: [...previousHolders], firstOwn, rewrites };
 }
 
 /**
@@ -79,7 +80,7 @@ export async function refreshStore(
     );
     // Der innere Abruf fuer einen Vorbesitzer verfolgt keine Halter weiter.
     const tracked = inner
-      ? { previousHolders, firstOwn: null }
+      ? { previousHolders, firstOwn: null, rewrites: [] }
       : await trackSubscriptions(deps, userId, subscriptions);
     previousHolders = tracked.previousHolders;
     s = {
@@ -92,6 +93,11 @@ export async function refreshStore(
         storeCheckedAt: now.toISOString(),
       })
     );
+    for (const id of tracked.rewrites) {
+      await readable(() =>
+        deps.db.update(TABLES.storeSubscriptions, id, { holderId: userId })
+      );
+    }
     // Der Vorbesitzer traegt den Verlust sofort in seinen `entitlements`; ein
     // Fehler hier bricht nichts ab, der Zeitplan holt ihn nach.
     for (const holder of previousHolders) {
@@ -99,6 +105,15 @@ export async function refreshStore(
         await refreshStore(deps, holder, { force: true, inner: true });
       } catch (e) {
         deps.log?.(`TAKEOVER_REFRESH_FAILED ${e?.code ?? ''}`);
+        // Drossel aufheben, damit der naechste Abruf des Vorbesitzers nicht
+        // bis zu 1 h auf dem alten Stand bleibt; scheitert auch das, nur loggen.
+        try {
+          await upsert(deps.db, TABLES.entitlements, holder, {
+            storeCheckedAt: null,
+          });
+        } catch (_) {
+          deps.log?.('TAKEOVER_RESET_FAILED');
+        }
       }
     }
   }
