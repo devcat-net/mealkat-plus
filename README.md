@@ -15,8 +15,8 @@ Repo `devcat-net/mealkat-plus`, VCS-Deploy von `main`.
   `INVITATION_TABLE_ID` optional (Standard `invitations`)
 - Auslöser: HTTP; Ereignisse `teams.*.memberships.*.create`,
   `teams.*.memberships.*.update.status`, `teams.*.memberships.*.delete`, `teams.*.delete`.
-  **Zeitplan `*/15 * * * *`: zunächst leer lassen und erst nach dem App-Release
-  setzen** (bis dahin gleicht nur `sync` und das Ereignis ab).
+  Zeitplan `*/15 * * * *`, gesetzt am 2026-12-18 (vor dem App-Release, auf Wunsch
+  des Users; geprüft: kein Team ohne Deckung mit mehr als einer Person).
 
 ## Weiche
 
