@@ -52,13 +52,19 @@ export async function handle({ trigger, headers = {}, body = {} }, deps) {
   }
 }
 
+/**
+ * Body als JSON; ein leerer Body (Zeitplan-Lauf) gilt als {}. Liest nur `bodyText`:
+ * der Getter `bodyJson` wirft bei leerem Body. Wirft bei kaputtem JSON.
+ */
+export function readBody(req) {
+  const text = typeof req.bodyText === 'string' ? req.bodyText : '';
+  return text.trim() ? JSON.parse(text) : {};
+}
+
 export default async ({ req, res, error }) => {
-  let body = {};
+  let body;
   try {
-    body =
-      typeof req.bodyJson === 'object' && req.bodyJson !== null
-        ? req.bodyJson
-        : JSON.parse(req.body || '{}');
+    body = readBody(req);
   } catch (_) {
     return res.json({ ok: false, code: 'BAD_REQUEST' }, 400);
   }
